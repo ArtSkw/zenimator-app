@@ -699,23 +699,35 @@ function freezeLayerMotion(dl: AnyLayer, bl: AnyLayer): void {
   if (dl.ty === 4) pinReveals((dl as ShapeLayer).shapes)
 }
 
+/** One item of a shape list. A shape layer's `shapes` is the same kind of list
+ *  as a group's `it`: Lottie lets a path, fill, stroke or trim sit straight on
+ *  the layer with no wrapping group, and agents do write that. Walking
+ *  `shapes` as if every entry were a group threw "it is not iterable" after a
+ *  finished generation, so every walker below takes a plain item list. */
+type ShapeItem = GrGroup['it'][number]
+
+/** The usable items of a shape list. The document is agent output, so a
+ *  layer with no `shapes`, a group with no `it` or a null entry yields nothing
+ *  rather than a throw that would fail a finished generation. */
+function shapeItems(list: unknown): ShapeItem[] {
+  return Array.isArray(list) ? list.filter((x): x is ShapeItem => !!x && typeof x === 'object') : []
+}
+
 /** Pin every animated reveal in a shape tree fully drawn: trims (`tm`) and
  *  gradient sweeps (`gf`/`gs`) settle at their LAST keyframe value. */
-function pinReveals(groups: GrGroup[]): void {
-  for (const g of groups) {
-    for (const item of g.it) {
-      const node = item as { ty: string } & Record<string, Prop | unknown>
-      if (node.ty === 'tm' || node.ty === 'gf' || node.ty === 'gs') {
-        for (const key of ['s', 'e', 'o'] as const) {
-          const ks = animKeys(node[key] as Prop | undefined)
-          if (!ks) continue
-          const last = ks[ks.length - 1].s
-          // Trim props are scalars; sweep endpoints are [x, y] points.
-          node[key] = node.ty === 'tm' ? { a: 0, k: last[0] ?? 0 } : { a: 0, k: [...last] }
-        }
-      } else if (node.ty === 'gr') {
-        pinReveals([item as GrGroup])
+function pinReveals(list: unknown): void {
+  for (const item of shapeItems(list)) {
+    const node = item as { ty: string } & Record<string, Prop | unknown>
+    if (node.ty === 'tm' || node.ty === 'gf' || node.ty === 'gs') {
+      for (const key of ['s', 'e', 'o'] as const) {
+        const ks = animKeys(node[key] as Prop | undefined)
+        if (!ks) continue
+        const last = ks[ks.length - 1].s
+        // Trim props are scalars; sweep endpoints are [x, y] points.
+        node[key] = node.ty === 'tm' ? { a: 0, k: last[0] ?? 0 } : { a: 0, k: [...last] }
       }
+    } else if (node.ty === 'gr') {
+      pinReveals((item as GrGroup).it)
     }
   }
 }
@@ -773,7 +785,7 @@ function anyTimes(layer: AnyLayer): { first: number; last: number } | null {
 function keyTimeWindow(
   ks: Transform,
   keys: readonly (keyof Transform)[],
-  shapes: GrGroup[] | null,
+  shapes: unknown,
 ): { first: number; last: number } | null {
   let first = Infinity, last = -Infinity, found = false
   for (const key of keys) {
@@ -796,7 +808,7 @@ function keyTimeWindow(
  *  applyControlValues already remaps (mapShapeTreeTimes);
  *  counting them as animation is what makes a sweep-built scene surface Feel,
  *  Draw-on, Delay, and Stagger instead of a lone Duration knob. */
-function revealWindow(groups: GrGroup[]): { first: number; last: number } | null {
+function revealWindow(items: unknown): { first: number; last: number } | null {
   let first = Infinity, last = -Infinity, found = false
   const note = (ks: NumKeyframe[] | null) => {
     if (!ks) return
@@ -804,28 +816,26 @@ function revealWindow(groups: GrGroup[]): { first: number; last: number } | null
     first = Math.min(first, ks[0].t)
     last = Math.max(last, ks[ks.length - 1].t)
   }
-  const visit = (gs: GrGroup[]) => {
-    for (const g of gs) {
-      for (const item of g.it) {
-        const node = item as { ty: string; nm?: string } & Record<string, unknown>
-        if (node.ty === 'gf' || node.ty === 'gs') {
-          note(animKeys(node.s as Prop | undefined))
-          note(animKeys(node.e as Prop | undefined))
-        } else if (node.ty === 'sh' && node.nm?.startsWith('__reveal')) {
-          const ks = node.ks as { a?: number; k?: unknown } | undefined
-          if (ks?.a === 1 && Array.isArray(ks.k) && ks.k.length >= 2) {
-            const times = ks.k as { t: number }[]
-            found = true
-            first = Math.min(first, times[0].t)
-            last = Math.max(last, times[times.length - 1].t)
-          }
-        } else if (node.ty === 'gr') {
-          visit([item as GrGroup])
+  const visit = (list: unknown) => {
+    for (const item of shapeItems(list)) {
+      const node = item as { ty: string; nm?: string } & Record<string, unknown>
+      if (node.ty === 'gf' || node.ty === 'gs') {
+        note(animKeys(node.s as Prop | undefined))
+        note(animKeys(node.e as Prop | undefined))
+      } else if (node.ty === 'sh' && node.nm?.startsWith('__reveal')) {
+        const ks = node.ks as { a?: number; k?: unknown } | undefined
+        if (ks?.a === 1 && Array.isArray(ks.k) && ks.k.length >= 2) {
+          const times = ks.k as { t: number }[]
+          found = true
+          first = Math.min(first, times[0].t)
+          last = Math.max(last, times[times.length - 1].t)
         }
+      } else if (node.ty === 'gr') {
+        visit((item as GrGroup).it)
       }
     }
   }
-  visit(groups)
+  visit(items)
   return found ? { first, last } : null
 }
 
@@ -840,14 +850,12 @@ function isSeamless(layer: AnyLayer): boolean {
   return false
 }
 
-function findTrim(groups: GrGroup[]): TmTrim | null {
-  for (const g of groups) {
-    for (const item of g.it) {
-      if ((item as TmTrim).ty === 'tm') return item as TmTrim
-      if ((item as GrGroup).ty === 'gr') {
-        const inner = findTrim([item as GrGroup])
-        if (inner) return inner
-      }
+function findTrim(list: unknown): TmTrim | null {
+  for (const item of shapeItems(list)) {
+    if (item.ty === 'tm') return item
+    if (item.ty === 'gr') {
+      const inner = findTrim(item.it)
+      if (inner) return inner
     }
   }
   return null
@@ -984,26 +992,24 @@ function mapTransformTimes(dk: Transform, bk: Transform, fn: (t: number) => numb
   }
 }
 
-function mapTrimTimes(dg: GrGroup[], bg: GrGroup[], fn: (t: number) => number) {
-  dg.forEach((g, gi) => {
-    const bgi = bg[gi]
-    if (!bgi) return
-    g.it.forEach((item, ii) => {
-      const bItem = bgi.it[ii]
-      if (!bItem) return
-      const tm = item as TmTrim
-      if (tm.ty === 'tm') {
-        for (const key of ['s', 'e', 'o'] as const) {
-          const d = animKeys(tm[key])
-          const b = animKeys((bItem as TmTrim)[key])
-          if (!d || !b) continue
-          const kept = remapKeyTimes(d, b, fn)
-          if (kept.length !== d.length) (tm[key] as { k: NumKeyframe[] }).k = kept
-        }
-      } else if ((item as GrGroup).ty === 'gr') {
-        mapTrimTimes([item as GrGroup], [bItem as GrGroup], fn)
+function mapTrimTimes(dList: unknown, bList: unknown, fn: (t: number) => number) {
+  // Index-paired, so walk the RAW arrays: filtering out a null entry on one
+  // side only would shift every later pair onto the wrong item.
+  if (!Array.isArray(dList) || !Array.isArray(bList)) return
+  dList.forEach((item: ShapeItem | null, i) => {
+    const bItem = bList[i] as ShapeItem | null | undefined
+    if (!item || !bItem || typeof item !== 'object' || bItem.ty !== item.ty) return
+    if (item.ty === 'tm') {
+      for (const key of ['s', 'e', 'o'] as const) {
+        const dk = animKeys(item[key])
+        const bk = animKeys((bItem as TmTrim)[key])
+        if (!dk || !bk) continue
+        const kept = remapKeyTimes(dk, bk, fn)
+        if (kept.length !== dk.length) (item[key] as { k: NumKeyframe[] }).k = kept
       }
-    })
+    } else if (item.ty === 'gr') {
+      mapTrimTimes(item.it, (bItem as GrGroup).it, fn)
+    }
   })
 }
 
@@ -1063,18 +1069,16 @@ function applyFeel(doc: LottieDoc, layerIdx: number, feelIndex: number) {
 
 /** Apply the feel easing to a shape tree's animated reveals — both trim-path
  *  draw-ons (`tm`) and gradient-sweep mattes (`gf`/`gs`, the handwriting wipe). */
-function setTrimFeel(groups: GrGroup[], o: { x: number[]; y: number[] }, i: { x: number[]; y: number[] }) {
-  for (const g of groups) {
-    for (const item of g.it) {
-      const ty = (item as { ty: string }).ty
-      if (ty === 'tm' || ty === 'gf' || ty === 'gs') {
-        for (const key of ['s', 'e'] as const) {
-          const ks = animKeys((item as Record<string, unknown>)[key] as Prop | undefined)
-          if (ks) ks.forEach((k, j) => { if (j < ks.length - 1) { k.o = { ...o }; k.i = { ...i } } })
-        }
-      } else if (ty === 'gr') {
-        setTrimFeel([item as GrGroup], o, i)
+function setTrimFeel(list: unknown, o: { x: number[]; y: number[] }, i: { x: number[]; y: number[] }) {
+  for (const item of shapeItems(list)) {
+    const ty = (item as { ty: string }).ty
+    if (ty === 'tm' || ty === 'gf' || ty === 'gs') {
+      for (const key of ['s', 'e'] as const) {
+        const ks = animKeys((item as Record<string, unknown>)[key] as Prop | undefined)
+        if (ks) ks.forEach((k, j) => { if (j < ks.length - 1) { k.o = { ...o }; k.i = { ...i } } })
       }
+    } else if (ty === 'gr') {
+      setTrimFeel((item as GrGroup).it, o, i)
     }
   }
 }

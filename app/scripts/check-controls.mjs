@@ -272,6 +272,61 @@ function retimeParameterProblems(base, controlsJson, manifest) {
   return out
 }
 
+/**
+ * A shape layer's `shapes` is an item list like any group's `it`: Lottie lets a
+ * path, stroke or trim sit there with no wrapping group, and agents write that
+ * (a hatch of vector lines straight on the layer). The derivation once assumed
+ * every top-level item was a group and threw "it is not iterable" after a
+ * finished generation, so the whole run read as failed. Derive and apply every
+ * control on such a layer; a throw or a lost draw-on fails the check.
+ */
+function looseShapesProblems() {
+  const ease = { o: { x: [0.33], y: [0] }, i: { x: [0.67], y: [1] } }
+  const anim = (a, b) => ({ a: 1, k: [{ t: 0, s: [a], ...ease }, { t: 48, s: [b] }] })
+  const path = { ty: 'sh', nm: 'line', ks: { a: 0, k: { c: false, v: [[0, 0], [100, 0]], i: [[0, 0], [0, 0]], o: [[0, 0], [0, 0]] } } }
+  const stroke = { ty: 'st', c: { a: 0, k: [0, 0, 0, 1] }, o: { a: 0, k: 15 }, w: { a: 0, k: 2 }, lc: 2, lj: 2 }
+  const layer = (ind, nm, shapes) => ({
+    ddd: 0, ind, ty: 4, nm, sr: 1, ao: 0, ip: 0, op: 60, st: 0, bm: 0, shapes,
+    ks: {
+      o: { a: 0, k: 100 }, r: { a: 0, k: 0 }, a: { a: 0, k: [0, 0, 0] }, s: { a: 0, k: [100, 100, 100] },
+      p: { a: 1, k: [{ t: 0, s: [50, 50, 0], ...ease }, { t: 60, s: [60, 50, 0] }] },
+    },
+  })
+  const base = {
+    v: '5.7.0', fr: 30, ip: 0, op: 60, w: 100, h: 100,
+    layers: [
+      // Loose items only, the trim among them.
+      layer(1, 'hatch', [path, stroke, { ty: 'tm', s: { a: 0, k: 0 }, e: anim(0, 100), o: { a: 0, k: 0 }, m: 1 }]),
+      // Loose items beside a group, a group with no `it`, a null inside a group.
+      layer(2, 'mixed', [path, stroke, { ty: 'gr', nm: 'empty' }, { ty: 'gr', nm: 'g', it: [path, null, stroke] }]),
+      // A null entry, and a shape layer with no shapes list at all.
+      layer(3, 'holes', [null, path, stroke]),
+      { ...layer(4, 'bare', []), shapes: undefined },
+    ],
+  }
+  const out = []
+  let manifest
+  try { manifest = deriveControls(base, {}, [], true) } catch (e) { return [`deriveControls threw: ${e.message}`] }
+  if (!manifest.controls.some((c) => c.binding.kind === 'trim-dur' && c.layerNm === 'hatch')) {
+    out.push('no Draw-on control for a trim that sits straight on the layer')
+  }
+  for (const c of manifest.controls) {
+    const values = c.options ? c.options.map((o) => o.value) : [c.min, c.max, c.offValue, c.value]
+    for (const v of values) {
+      if (v == null) continue
+      try { applyControlValues(base, manifest, { [c.id]: v }) } catch (e) { out.push(`${c.id}=${v} threw: ${e.message}`) }
+    }
+  }
+  return out
+}
+
+{
+  const problems = looseShapesProblems()
+  console.log(`${problems.length ? 'FAIL' : 'PASS'}  fixture: shapes straight on the layer, no group`)
+  for (const p of problems) console.log(`        ${p}`)
+  if (problems.length) process.exitCode = 1
+}
+
 const scenes = existsSync(PROJECTS)
   ? readdirSync(PROJECTS).filter((s) => existsSync(join(PROJECTS, s, 'scene-1', 'lottie.json')))
   : []
