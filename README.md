@@ -1,93 +1,40 @@
 # ZENimator
 
-Turn a brief and your own SVG into a production-ready **Lottie** animation —
-animated by a real motion-design agent, not a one-shot prompt.
+![ZENimator with the Zenek mascot mid-jump on the canvas, layers on the left, sliders for jump height and scale on the right](.github/preview.jpg)
 
-Attach your artwork, describe how it should move, and hit Generate. Behind the
-button, a full **Claude Code** agent goes to work in an animation workbench: it
-studies your SVG's actual geometry, writes a build script, renders its own
-frames, *looks* at them, and keeps fixing until the motion reads as
-intentional. You watch it think — its narration and the very frames it's
-judging stream into the app while it works.
+ZENimator turns your SVG into a Lottie animation. Describe how it should move; an agent animates it,
+checks its own frames and fixes what looks off.
 
-The result plays in a live preview, refines through conversation with the same
-agent that built it, and exports as Lottie JSON, dotLottie, HTML, MP4, WebM,
-GIF, or a paste-ready pack for web and mobile.
+**Live:** https://artskw.github.io/zenimator-app/
+(to generate, you need an access token or the engine on your own computer)
 
-**Live UI → [artskw.github.io/zenimator-app](https://artskw.github.io/zenimator-app/)**
-*(the UI is hosted; the engine runs on your machine — see Getting started)*
+## Highlights
 
-> A generation takes minutes, not seconds — deliberately. That look-and-fix
-> loop is exactly what makes the output studio-grade instead of a plausible
-> guess. Depth is the product.
+- It animates your drawing as it is, never a redrawn copy.
+- You watch it work: the agent's notes and test frames appear as it goes.
+- Changes are a conversation: "wider bag sway, blink twice per loop".
+- Sliders match the scene: speed, movement, scale and whatever else that animation needs.
+- Text stays editable, and a speech bubble grows to fit a translation.
+- Exports to Lottie, dotLottie, HTML, MP4, WebM and GIF, with ready packs for web and mobile.
 
----
+A generation takes a few minutes, because the agent checks its work before showing it to you.
 
-## What you get
+## Run it
 
-- **Studio-grade motion, grounded in your real artwork.** The agent parses your
-  SVG's own paths — it animates *your* illustration, never a redrawn
-  approximation.
-- **Watch it work.** A live activity feed streams the agent's narration and its
-  own verification frames as it renders and critiques them.
-- **Refine by talking.** "Wider bag sway, blink twice per loop" resumes the
-  same session that built the scene — it edits its build script, re-runs, and
-  re-checks its frames before answering.
-- **Smart, contextual controls.** Duration and entrance *Feel*, per-layer knobs
-  (movement, rotation, scale, speed, draw-on) derived from the motion that's
-  actually there, plus bespoke controls the agent authors for the specific
-  scene — never a dead slider.
-- **Editable content.** Scenes can carry real text bound to Lottie slots — try
-  a locale string and watch the speech bubble re-size to fit it.
-- **Export anywhere.** Lottie JSON, dotLottie, HTML, MP4, WebM and GIF, plus
-  paste-ready packs for web, React Native, iOS, Android and Flutter — cancel
-  mid-render if you change your mind. Projects are saved locally.
+You need Node.js 20+ and [Claude Code](https://claude.com/claude-code), logged in. No API key.
 
----
-
-## Getting started
-
-**You'll need:** Node.js 20+ and [Claude Code](https://claude.com/claude-code)
-installed and logged in (`claude` on your PATH). Generation runs on your own
-Claude Code login — **no API key required**.
-
-```bash
+```sh
 git clone https://github.com/ArtSkw/zenimator-app.git
 cd zenimator-app
-
-npm run install:all   # install dependencies
-npm run doctor        # check your setup — one PASS/FAIL table
-npm run agent         # terminal 1 — the engine
-npm run app           # terminal 2 — the UI
+npm run install:all
+npm run doctor       # checks your setup
+npm run agent        # terminal 1: the engine
+npm run app          # terminal 2: the interface
 ```
 
-Open **http://localhost:5173/zenimator-app/**, attach an SVG, write the brief,
-and hit Generate.
+Then open http://localhost:5173/zenimator-app/.
 
-The first run takes a few minutes. That's the loop working, not a hang — the
-activity feed shows you exactly what the agent is doing.
+## Licence
 
----
-
-## What's new in v1.3
-
-A workspace instead of a page, and mascots that actually breathe.
-
-- **The canvas is the app.** No top bar. Both sidebars float over one
-  continuous canvas you can drag and zoom freely, and the scene sits on it
-  with no frame drawn around it.
-- **One box, two jobs.** The field at the bottom either takes a change you
-  type or opens the setup in its own place, so there is one place to work.
-- **Editable canvas background.** A viewing colour under Feel. Exports are
-  unaffected and still ship on transparency.
-- **Bodies that breathe.** The engine now rejects a character whose body
-  changes size but never shape: a uniform swell is a zoom, not a breath.
-  Idles read alive instead of resized.
-- **Nothing gets cut by the frame.** A tree that sways, a spark that pops
-  in: anything your artwork draws inside the canvas now stays inside it on
-  every frame, unless your brief sends it out.
-- **A stronger motion designer by default.** The engine now runs on Claude
-  Opus 5.5 at medium effort. If you never changed Model or Reasoning effort
-  in Settings, you're moved over automatically.
-
-Earlier releases live in the git history.
+© 2026 ZEN.COM. The source is here for the ZEN.COM team to try and improve; it is not open source.
+See [LICENSE](LICENSE).
